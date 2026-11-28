@@ -38,3 +38,7 @@ security tool may flag the guard.
 
 Read `default_store()` and `_read_row()` in [`notes_guard.py`](notes_guard.py);
 `grep -nE 'socket|urllib|http|subprocess|osascript' notes_guard.py` finds nothing.
+
+## Reporting a problem
+
+To report a security problem privately, use **Report a vulnerability** on this repository's **Security** tab.
