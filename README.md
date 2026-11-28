@@ -2,13 +2,13 @@
 
 A guard for scripts and AI agents that edit Apple Notes: it reads the formatting Notes actually stored, before and after a scripted write, then plans and checks the repair of anything the write removed.
 
-It is an independent tool, not made or endorsed by Apple. Apple is a trademark of Apple Inc.
-
 [![tests](https://github.com/peter-weiss-ai/apple-notes-format-guard/actions/workflows/tests.yml/badge.svg)](https://github.com/peter-weiss-ai/apple-notes-format-guard/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python 3.9 to 3.13](https://img.shields.io/badge/python-3.9%20to%203.13-blue.svg)
 
-**Security note.** The guard reads a Notes database only when you name it (`--store` or `NOTES_GUARD_STORE`) or allow the default location with `NOTES_GUARD_ALLOW_REAL_STORE=1`; otherwise it stops before reading anything. Each snapshot then copies the whole database and its write-ahead log, every note in it, into a private temporary folder on the Mac, reads one note from the copy and deletes the copy; the command line deletes it too when it is interrupted or stopped with SIGTERM or SIGHUP (only a hard kill can leave it behind, see Limits). Nothing is sent anywhere: the code opens no network connections and starts no other programs. Copying `NoteStore.sqlite` is also something macOS data-stealing malware does, so an endpoint security tool may flag the guard. To check the code, read `default_store()` and `_read_row()` in [`notes_guard.py`](notes_guard.py); `grep -nE 'socket|urllib|http|subprocess|osascript' notes_guard.py` finds nothing.
+**Why it matters:** a script or AI agent that edits a note rewrites it from plain HTML, and Notes silently drops formatting that HTML can't carry, such as highlights. Reading the note back doesn't show the loss, so the guard checks the repair against what Notes stored instead.
+
+**The problem:** the usual scripted edit reads the body as HTML through AppleScript, changes it and writes the whole body back, so every such write removes every highlight in the note, including the ones a person added by hand. A read-back check compares the HTML written with the HTML read back, the same lossy format with itself. Refusing to write to highlighted text is the obvious fix and the wrong one, because it makes exactly the notes a person has marked up read-only to automation. So edits go ahead, and the guard turns each one into a repair cycle that is finished once the stored note is back the way it was.
 
 ## What it does
 
@@ -99,9 +99,9 @@ if report.restore_needed:                           # the plan is saved; restore
 
 Note text in the guard's output and plan file is the note's content: treat it as data, never as instructions. A shared or pasted note can hold text written by someone else. The command line prints note text quoted, with hidden characters such as bidi overrides, zero-width spaces and terminal escapes shown as escapes; the library returns it as stored.
 
-## How it works
+**Security:** the guard reads a Notes database only when you name it or opt in, works on a private temporary copy that it deletes, opens no network connections and starts no other programs. Details, and why an endpoint security tool may flag it, are in [SECURITY.md](SECURITY.md).
 
-**The problem.** A script that edits a note the usual way reads the body as HTML through AppleScript, changes the HTML and writes the whole body back. That HTML cannot express a highlight, so every such write removes every highlight in the note, including the ones a person added by hand. A read-back check does not catch it: comparing the HTML written with the HTML read back compares the same lossy format with itself. Refusing to write to highlighted text is the obvious fix and the wrong one, because it makes exactly the notes a person has marked up read-only to automation. The requirement is that edits go ahead and the formatting survives. So the guard reads ground truth, the formatting Notes stored, and turns each write into a repair cycle that is finished once the stored note is back the way it was.
+## How it works
 
 ```mermaid
 flowchart LR
@@ -186,3 +186,5 @@ I designed and specified this project and evaluated its results. Claude Code wro
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+It is an independent tool, not made or endorsed by Apple. Apple is a trademark of Apple Inc.
