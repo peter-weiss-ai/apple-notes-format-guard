@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Notes data never belongs in the repository. The guard keeps its restore plan and
+# before-write snapshot in ~/.notes_guard by default; these catch copies made by hand.
+demo/
+restore_plan.json
+before_write.json
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# macOS
+.DS_Store
