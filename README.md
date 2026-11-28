@@ -19,6 +19,16 @@ A guard for scripts and AI agents that edit Apple Notes: it reads the formatting
 - Verifies the repair against the stored note. The planned position must be highlighted in the planned color; another highlighted copy of the same words does not count.
 - Treats any loss it checks for but cannot plan as an error: lost bold, a lost link, a changed color, or a write that never reached the database ("could not confirm", never "nothing lost").
 
+## My part
+
+Claude Code wrote most of the code under my direction and review. My part:
+
+- **The failure behind it.** I noticed that a scripted edit to a note had silently removed a highlight, and asked that formatting never be lost that way again.
+- **Repair, don't block.** The first fix, refusing any write to a note with highlights, was Claude's, and my first instinct too. I rejected it: the write goes ahead, and a lost highlight is put back and confirmed afterwards instead of avoided by not editing. The guard still refuses a write that would destroy what it can't put back, such as checklist items.
+- **Reviewed before publishing.** I had a separate agent review it for security before it went public.
+
+The repository contains only synthetic example data.
+
 ## Quick start
 
 No Mac needed. The tests and the walk-through below use synthetic databases built on the fly. From a clone of this repository:
@@ -178,10 +188,6 @@ The field map was checked against notes created for the purpose in the Notes app
 - [`tests/test_compare.py`](tests/test_compare.py): the after-write cases, including the regression tests.
 - [`tests/test_safety.py`](tests/test_safety.py): the opt-in, the signal cleanup and the escaped output.
 - [`docs/FORMAT.md`](docs/FORMAT.md): the field map of a stored note.
-
-## How this was built
-
-I designed and specified this project and evaluated its results. Claude Code wrote most of the code under my direction and review. The repository contains only synthetic example data.
 
 ## License
 
