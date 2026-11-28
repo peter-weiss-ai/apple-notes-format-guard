@@ -21,11 +21,12 @@ A guard for scripts and AI agents that edit Apple Notes: it reads the formatting
 
 ## My part
 
-Claude Code wrote most of the code under my direction and review. My part:
+I owned this project end to end: the spec, the design calls and the review. Claude Code wrote most of the code under my direction.
 
-- **The failure behind it.** I noticed that a scripted edit to a note had silently removed a highlight, and asked that formatting never be lost that way again.
-- **Repair, don't block.** The first fix, refusing any write to a note with highlights, was Claude's, and my first instinct too. I rejected it: the write goes ahead, and a lost highlight is put back and confirmed afterwards instead of avoided by not editing. The guard still refuses a write that would destroy what it can't put back, such as checklist items.
-- **Reviewed before publishing.** I had a separate agent review it for security before it went public.
+- **Found the problem:** a scripted edit to a note had silently removed a highlight, and I made "never lose formatting this way again" the requirement.
+- **Rejected the easy fix.** The first proposal, refusing any write to a note with highlights, would have blocked the edits themselves. I set the rule instead: the write goes ahead, and the guard plans the repair and verifies it against what Notes stored. It still refuses a write that would destroy what it can't put back, such as checklist items.
+- **Defined the workflow:** snapshot, write, plan the repair, verify.
+- **Required an independent security review** by a separate agent before publishing.
 
 The repository contains only synthetic example data.
 
