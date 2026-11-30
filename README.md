@@ -6,13 +6,13 @@ A guard for scripts and AI agents that edit Apple Notes: it reads the formatting
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python 3.9 to 3.13](https://img.shields.io/badge/python-3.9%20to%203.13-blue.svg)
 
-**Why it matters:** a script or AI agent that edits a note rewrites it from plain HTML, and Notes silently drops formatting that HTML can't carry, such as highlights. Reading the note back doesn't show the loss, so the guard checks the repair against what Notes stored instead.
+**Why it matters:** a script or AI agent that edits a note rewrites it from plain HTML, and Notes silently drops formatting that HTML can't carry, such as highlights. Reading the note back as HTML doesn't show the loss, because the HTML never carried it, so the guard checks the note and its repair against what Notes stored in its database instead.
 
 **The problem:** the usual scripted edit reads the body as HTML through AppleScript, changes it and writes the whole body back, so every such write removes every highlight in the note, including the ones a person added by hand. A read-back check compares the HTML written with the HTML read back, the same lossy format with itself. Refusing to write to highlighted text is the obvious fix and the wrong one, because it makes exactly the notes a person has marked up read-only to automation. So edits go ahead, and the guard turns each one into a repair cycle that is finished once the stored note is back the way it was.
 
 ## What it does
 
-- Reads one note's stored text and formatting from a copy of the Notes database and its write-ahead log, and decodes the gzipped protobuf with a small hand-written parser. Standard library only; the real database is read only when you name it, and is never opened or written.
+- Reads one note's stored text and formatting from a copy of the Notes database and its write-ahead log (the file that holds Notes' most recent saves), and decodes the note's compressed binary format (gzipped protobuf) with a small hand-written parser. Standard library only; the real database is read only when you name it, and is never opened or written.
 - Before a scripted write, takes a snapshot. It refuses the write only when the write would destroy something that cannot be put back (checklist items), or while an earlier repair is still pending.
 - After the write, lines up the old and new text in UTF-16 units, the unit the stored formatting counts in, and checks bold, italic, underline, strikethrough, links, text color and highlights on the text the write did not change.
 - Writes a restore plan for lost highlights: the exact text, its color, and which match of the app's Find lands on it, counted the way Find counts.
