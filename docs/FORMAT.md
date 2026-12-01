@@ -3,9 +3,8 @@
 This is the part of the Apple Notes storage format that `notes_guard.py` reads. Apple does not
 document this format. The field numbers below match what community reverse-engineering of the
 Notes database has published, and they were checked against notes created for the purpose when the
-guard was written. No code from those projects is used here. The macOS version they were checked on was
-not recorded, so treat every number here as something an OS update could change. This project
-is independent and not made or endorsed by Apple.
+guard was written. The macOS version they were checked on was
+not recorded, so treat every number here as something an OS update could change.
 
 ## Where it lives
 

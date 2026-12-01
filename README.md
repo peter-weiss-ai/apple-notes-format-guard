@@ -25,7 +25,7 @@ No Mac needed. The tests and the walk-through below use synthetic databases buil
 python3 -m unittest discover -s tests
 ```
 
-Then walk through one write and its repair. `examples/demo_store.py` builds a small `NoteStore.sqlite` laid out like the real one, holding one made-up note with two highlights. Its `write` command stands in for the scripted write, and `highlight` for the two clicks a person makes in the Notes app.
+Then walk through one write and its repair. `examples/demo_store.py` builds a small `NoteStore.sqlite` laid out like the real one, holding one sample note with two highlights. Its `write` command stands in for the scripted write, and `highlight` for the two clicks a person makes in the Notes app.
 
 ```console
 $ python3 examples/demo_store.py create demo/NoteStore.sqlite
@@ -179,12 +179,10 @@ The field map was checked against notes created for the purpose in the Notes app
 
 ## Credits
 
-Designed by me, built with Claude Code. The repository contains only synthetic example data.
+Designed by me, built with Claude Code.
 
 More projects: [github.com/peter-weiss-ai](https://github.com/peter-weiss-ai).
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-It is an independent tool, not made or endorsed by Apple. Apple is a trademark of Apple Inc.
