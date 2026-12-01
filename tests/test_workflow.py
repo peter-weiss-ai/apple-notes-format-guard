@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import notes_guard
-from notes_fixtures import GuardTestCase, set_note, styled_note
+from notes_fixtures import GuardTestCase, f_bytes, f_varint, make_store, note_bytes, set_note, styled_note
 
 HL = {"highlight": 5}
 ROOT = Path(__file__).resolve().parent.parent
@@ -206,9 +206,11 @@ class StatePathSafetyTests(GuardTestCase):
         with mock.patch.dict(os.environ, {notes_guard.STORE_ENV: str(self.store)}):
             with self.assertRaisesRegex(notes_guard.NotesGuardError, "is the Notes database"):
                 notes_guard.discard_plan(self.store)
-            for suffix in ("-wal", "-shm"):
+            for suffix in ("-wal", "-shm", "-journal", "-SHM", "-Journal"):
                 with self.assertRaisesRegex(notes_guard.NotesGuardError, "is the Notes database"):
                     notes_guard.discard_plan(Path(str(self.store) + suffix))
+            with self.assertRaisesRegex(notes_guard.NotesGuardError, "is the Notes database"):
+                notes_guard.discard_plan(self.store.with_name(self.store.name.upper()))
         self.assertEqual(self.store.read_bytes(), self.store_bytes)
 
     def test_nothing_is_written_or_deleted_in_the_notes_folder(self):
@@ -221,6 +223,9 @@ class StatePathSafetyTests(GuardTestCase):
         self.assertTrue(plan.exists())
         with self.assertRaisesRegex(notes_guard.NotesGuardError, "inside the Notes folder"):
             notes_guard._write_json(folder / "before_write.json", {})
+        shouting = self.tmp / notes_guard.NOTES_FOLDER.upper() / "snap.json"  # the disk ignores case
+        with self.assertRaisesRegex(notes_guard.NotesGuardError, "inside the Notes folder"):
+            notes_guard._write_json(shouting, {})
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["restore_plan.json"])
 
     def test_damaged_plan_with_plan_fields_can_be_discarded(self):
@@ -296,6 +301,26 @@ class CommandLineTests(GuardTestCase):
                 self.assertIn(message, err)
                 self.assertNotIn("Traceback", err)
 
+    def test_crafted_inputs_are_messages_not_tracebacks(self):
+        text_highlight = note_bytes("Title\nBuy milk", [f_varint(1, 6), f_varint(1, 8) + f_bytes(14, b"\x05")])
+        odd_highlight = make_store(self.tmp / "odd.sqlite", {1: text_highlight})
+        far_future = self.store_with("Hello")
+        set_note(far_future, 1, styled_note("Hello"), modified=1e300)
+        deep = self.tmp / "deep.json"
+        deep.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+        cases = [
+            (("--store", str(odd_highlight), "show", "p1"), notes_guard.EXIT_ERROR, "is not a number"),
+            (("--store", str(far_future), "show", "p1"), notes_guard.EXIT_OK, "last modified unknown"),
+            (("--store", str(far_future), "plan", "--before", str(deep)), notes_guard.EXIT_ERROR, "cannot be read"),
+        ]
+        for args, want, message in cases:
+            with self.subTest(args=args[2:]):
+                code, out, err = self.cli(*args)
+                self.assertEqual(code, want, err)
+                self.assertIn(message, out + err)
+                self.assertNotIn("Traceback", err)
+        self.assertTrue(deep.exists(), "a file that is not a snapshot is not deleted")
+
     def make_plan(self):
         """snapshot, scripted write, plan: leaves a two-item plan for BEFORE."""
         store = self.store_with(*BEFORE)
@@ -363,6 +388,21 @@ class CommandLineTests(GuardTestCase):
         self.assertEqual(code, notes_guard.EXIT_RESTORE)
         self.assertIn("2. 'camera battery' (color 5; Find occurrence 2 of 2)", out)
         self.assertFalse(custom.exists(), "the snapshot is removed once used")
+
+    def test_plan_before_will_not_read_or_delete_in_the_notes_folder(self):
+        store = self.store_with(*BEFORE)
+        self.assertEqual(self.cli("--store", str(store), "snapshot", "p1")[0], 0)
+        folder = self.tmp / notes_guard.NOTES_FOLDER
+        folder.mkdir()
+        inside = folder / "snap.json"
+        inside.write_bytes(self.plan.with_name("before_write.json").read_bytes())
+        set_note(store, 1, styled_note(*AFTER_WRITE))
+        for before in (inside, store):
+            with self.subTest(before=before.name):
+                code, _, err = self.cli("--store", str(store), "plan", "--before", str(before), "--wait", "0")
+                self.assertEqual(code, notes_guard.EXIT_ERROR)
+                self.assertRegex(err, "inside the Notes folder|is the Notes database")
+                self.assertTrue(before.exists())
 
     def test_snapshot_out_will_not_replace_other_files(self):
         store = self.store_with(*BEFORE)
@@ -450,11 +490,12 @@ class DemoWalkThroughTests(unittest.TestCase):
         finally:
             sys.path.remove(str(ROOT / "examples"))
         with tempfile.TemporaryDirectory() as tmp:
-            fake = Path(tmp) / "group.com.apple.notes" / "NoteStore.sqlite"
-            for action in (lambda: demo_store.create(fake), lambda: demo_store.write(fake)):
-                with self.assertRaisesRegex(demo_store.DemoError, "real Notes folder"):
-                    action()
-            self.assertFalse(fake.parent.exists())
+            for folder in ("group.com.apple.notes", "GROUP.com.apple.Notes"):
+                fake = Path(tmp) / folder / "NoteStore.sqlite"
+                for action in (lambda: demo_store.create(fake), lambda: demo_store.write(fake)):
+                    with self.assertRaisesRegex(demo_store.DemoError, "real Notes folder"):
+                        action()
+                self.assertFalse(fake.parent.exists())
             other = Path(tmp) / "other.sqlite"
             other.write_bytes(b"")
             with self.assertRaisesRegex(demo_store.DemoError, "not made by this script"):

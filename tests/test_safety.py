@@ -5,6 +5,7 @@ import contextlib
 import io
 import os
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -114,10 +115,12 @@ sys.exit(notes_guard.main(sys.argv[1:]))
 
 @unittest.skipUnless(os.name == "posix" and hasattr(signal, "SIGHUP"), "POSIX signals")
 class SignalCleanupTests(unittest.TestCase):
-    def test_sigterm_and_sighup_delete_the_temporary_copy(self):
-        for name in ("SIGTERM", "SIGHUP"):
-            number = getattr(signal, name)
-            with self.subTest(signal=name), tempfile.TemporaryDirectory(prefix="notes_guard_sig_") as tmp:
+    def test_stop_signals_delete_the_temporary_copy(self):
+        # A second signal right behind the first once cut the delete short, and SIGQUIT skipped it.
+        cases = [("SIGTERM",), ("SIGHUP",), ("SIGQUIT",)] + [("SIGHUP", "SIGTERM"), ("SIGQUIT", "SIGHUP")] * 3
+        for names in cases:
+            numbers = [getattr(signal, name) for name in names]
+            with self.subTest(signals=names), tempfile.TemporaryDirectory(prefix="notes_guard_sig_") as tmp:
                 tmpdir = Path(tmp) / "tmp"
                 tmpdir.mkdir()
                 store = make_store(Path(tmp) / "NoteStore.sqlite", {1: styled_note("Charge the camera battery")})
@@ -136,14 +139,16 @@ class SignalCleanupTests(unittest.TestCase):
                     self.assertTrue((folder / "NoteStore.sqlite").is_file())
                     self.assertEqual(folder.parent.resolve(), tmpdir.resolve())
                     self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700, "the copy is private")
-                    proc.send_signal(number)
+                    for number in numbers:
+                        proc.send_signal(number)
                     _, err = proc.communicate(timeout=30)
                 finally:
                     watchdog.cancel()
                     if proc.poll() is None:
                         proc.kill()
                         proc.wait()
-                self.assertEqual(proc.returncode, 128 + number, err)
+                # Signals that land together are handled lowest number first.
+                self.assertIn(proc.returncode, [128 + number for number in numbers], err)
                 self.assertNotIn("Traceback", err)
                 self.assertFalse(folder.exists(), "the copy of the database was left behind")
                 self.assertEqual(list(tmpdir.iterdir()), [])
@@ -152,10 +157,13 @@ class SignalCleanupTests(unittest.TestCase):
         old_term, old_hup = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
         self.addCleanup(signal.signal, signal.SIGHUP, old_hup)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        old_quit = signal.getsignal(signal.SIGQUIT)
         with notes_guard._cleanup_on_signals():
             self.assertIs(signal.getsignal(signal.SIGTERM), notes_guard._stop)
+            self.assertIs(signal.getsignal(signal.SIGQUIT), notes_guard._stop)
             self.assertIs(signal.getsignal(signal.SIGHUP), signal.SIG_IGN, "nohup must keep working")
         self.assertEqual(signal.getsignal(signal.SIGTERM), old_term)
+        self.assertEqual(signal.getsignal(signal.SIGQUIT), old_quit)
         self.assertIs(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(notes_guard.main(["--plan-file", str(Path(tmp) / "plan.json"), "plan", "--show"]), 0)
@@ -175,10 +183,11 @@ class InterruptedPlanWriteTests(GuardTestCase):
 
 
 # Text a shared or pasted note could hold, aimed at whoever reads the guard's output: a bidi
-# override, a zero-width space, a terminal escape and an invisible tag character.
-HIDDEN = "Pay \u202eredro\u200b now\x1b[2J\U000E0041"
-RAW = ("\u202e", "\u200b", "\x1b", "\U000E0041")
-ESCAPED = ("\\u202e", "\\u200b", "\\x1b", "\\U000e0041")
+# override, a zero-width space, a terminal escape, an invisible tag character, a variation
+# selector, a combining grapheme joiner and a Hangul filler.
+HIDDEN = "Pay \u202eredro\u200b now\x1b[2J\U000E0041\ufe0f\U000e0101\u034f\u3164"
+RAW = ("\u202e", "\u200b", "\x1b", "\U000E0041", "\ufe0f", "\U000e0101", "\u034f", "\u3164")
+ESCAPED = ("\\u202e", "\\u200b", "\\x1b", "\\U000e0041", "\\ufe0f", "\\U000e0101", "\\u034f", "\\u3164")
 
 
 class OutputEscapingTests(GuardTestCase):
@@ -199,6 +208,8 @@ class OutputEscapingTests(GuardTestCase):
         code, out, _ = self.cli("--store", store, "show", "p1")
         self.assertEqual(code, 0)
         self.assert_escaped(out)
+        # ordinary combining marks are not hidden text: an accent and a Hindi vowel sign stay readable
+        self.assertEqual(notes_guard._visible("cafe\u0301 \u0915\u093f"), "cafe\u0301 \u0915\u093f")
         self.assertEqual(self.cli("--store", store, "snapshot", "p1")[0], 0)
         set_note(Path(store), 1, styled_note(f"Title\n{HIDDEN}\n{HIDDEN}"))
         code, out, err = self.cli("--store", store, "plan", "--wait", "0")
@@ -208,6 +219,33 @@ class OutputEscapingTests(GuardTestCase):
         code, out, _ = self.cli("--store", store, "verify")
         self.assertEqual(code, notes_guard.EXIT_RESTORE)
         self.assert_escaped(out)
+
+    def test_database_errors_are_printed_as_escapes(self):
+        # SQLite quotes what it could not read, and a crafted store chooses that text.
+        store = self.tmp / "hostile.sqlite"
+        escape = "\x1b]0;TITLE\x07\x1b[2J"
+        with contextlib.closing(sqlite3.connect(str(store))) as con:
+            con.execute("create table ZICCLOUDSYNCINGOBJECT (Z_PK integer primary key, ZNOTEDATA integer, "
+                        "ZMODIFICATIONDATE1 timestamp)")
+            con.execute("create table ZICNOTEDATA (Z_PK integer primary key, ZDATA blob)")
+            con.execute("insert into ZICCLOUDSYNCINGOBJECT values (1, 101, 0)")
+            con.execute("insert into ZICNOTEDATA values (101, cast(? as text))", (escape.encode() + b"\xff",))
+            con.commit()
+        code, out, err = self.cli("--store", str(store), "show", "p1")
+        self.assertEqual((code, out), (notes_guard.EXIT_ERROR, ""))
+        self.assertIn("could not be read", err)
+        self.assertNotIn("\x1b", err)
+        self.assertNotIn("\x07", err)
+        self.assertIn("\\x1b]0;TITLE\\x07", err)
+
+    def test_the_note_id_is_kept_in_its_plain_form(self):
+        store = str(self.store_with("Hello"))
+        for given in ("p1\n", " 1 ", "STORE-ID/ICNote/p1"):
+            with self.subTest(given=given):
+                self.assertEqual(notes_guard.snapshot(given, store).note_id, "p1")
+                code, out, _ = self.cli("--store", store, "show", given)
+                self.assertEqual(code, 0)
+                self.assertTrue(out.startswith("Note p1: 5 characters"), out)
 
     def test_note_ids_with_hidden_or_control_characters_are_refused(self):
         self.assertEqual(notes_guard.parse_note_id("//0000-AAAA/ICNote/p12"), 12)

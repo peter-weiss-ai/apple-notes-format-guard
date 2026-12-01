@@ -171,6 +171,22 @@ class LargeRewriteTests(unittest.TestCase):
         self.assertTrue(all(after.slice(i["start"], i["end"]) == i["text"] for i in report.plan))
         self.assertEqual(report.edited, [])
 
+    def test_lining_up_repeated_lines_has_a_bound(self):
+        # 40,000 blank lines once took 113 s; a repeating pattern with no unchanged ends was worse.
+        blank = "\n" * 40_000
+        repeat_a = "\n".join(["", "", "a"] * 2000)
+        repeat_b = "\n".join(["a", "", "b"] * 2000)
+        for before_text, after_text in (("Title\n" + blank + "end", "Title\n" + blank + "END"),
+                                        ("x\n" + repeat_a + "\ny", "z\n" + repeat_b + "\nw")):
+            started = time.perf_counter()
+            where = notes_guard._align(before_text, after_text)
+            self.assertLess(time.perf_counter() - started, 10.0)
+            self.assertEqual(len(where), len(before_text))
+        same = "Title\n" + blank
+        self.assertEqual(notes_guard._align(same, same), list(range(len(same))))
+        where = notes_guard._align("Title\n" + blank + "end", "Title\n" + blank + "END")
+        self.assertEqual(where[:-3], list(range(len(blank) + 6)), "the unchanged lines are kept")
+
     def test_large_rewrite_with_lines_added_and_removed(self):
         lines = self.lines(300)
         highlighted = {40, 150, 250}

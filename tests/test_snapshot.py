@@ -68,6 +68,14 @@ class SnapshotFromStoreTests(GuardTestCase):
         store = make_store(self.tmp / "NoteStore.sqlite", {3: b"\x8a\x11not gzip at all"})
         with self.assertRaisesRegex(notes_guard.NotesGuardError, "not gzip.*locked note"):
             notes_guard.snapshot("p3", store)
+        with self.assertRaisesRegex(notes_guard.NotesGuardError, "not gzip"):
+            notes_guard.decode_note(styled_note("Hello")[:-12])  # cut short
+
+    def test_data_that_inflates_too_far_is_refused(self):
+        bomb = gzip.compress(b"\0" * (notes_guard.MAX_NOTE_BYTES + 1))
+        self.assertLess(len(bomb), 20_000)
+        with self.assertRaisesRegex(notes_guard.NoteTooLarge, "inflates to more than 4 MiB"):
+            notes_guard.decode_note(bomb)
 
     def test_missing_note(self):
         store = self.store_with("Hello")

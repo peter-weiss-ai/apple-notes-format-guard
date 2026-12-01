@@ -17,9 +17,10 @@ The [quick start](README.md#quick-start) says how to limit it.
 
 Each snapshot copies the whole database and its write-ahead log, every note in it, into a private
 temporary folder on the Mac, reads one note from the copy and deletes the copy. The command line
-also deletes it when it is interrupted or stopped with SIGTERM or SIGHUP, so from the command line
-only a hard kill (`kill -9`, a crash of the interpreter) can leave it behind, in a folder named
-`notes_guard_*`. A library caller that wants the same cleanup on SIGTERM turns that signal into an
+also deletes it when it is stopped with Ctrl-C, `Ctrl-\` (SIGQUIT), SIGTERM or SIGHUP. Once one of
+these arrives, further ones are ignored until the copy is gone, so a second signal cannot cut the
+delete short. From the command line only a hard kill (`kill -9`, a crash of the interpreter) can
+leave the copy behind, in a folder named `notes_guard_*`. A library caller that wants the same cleanup on SIGTERM turns that signal into an
 exception itself (see [Limits](README.md#limits)).
 
 The restore plan and the before-write snapshot hold note text. By default they live in

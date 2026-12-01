@@ -90,7 +90,7 @@ def _encode(runs) -> bytes:
 # The demo store ---------------------------------------------------------------------------------
 def _check_path(path: Path) -> Path:
     path = path.expanduser()
-    if "group.com.apple.notes" in path.resolve().parts:
+    if any(part.casefold() == "group.com.apple.notes" for part in path.resolve().parts):  # the disk ignores case
         raise DemoError(f"{path} is inside the real Notes folder. The demo never touches it.")
     return path
 
